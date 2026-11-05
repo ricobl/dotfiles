@@ -34,17 +34,16 @@ model   = data.dig('model', 'display_name') || 'Unknown'
 effort  = data.dig('effort', 'level')       || 'Unknown'
 used    = data.dig('context_window', 'used_percentage')
 cwd     = data.dig('workspace', 'current_dir') || data['cwd'] || ''
+project_dir = data.dig('workspace', 'project_dir') || cwd
+project     = File.basename(project_dir)
 used_5h = (data.dig('rate_limits', 'five_hour', 'used_percentage') || 0).round
 used_7d = (data.dig('rate_limits', 'seven_day', 'used_percentage') || 0).round
 
-# ── Git info ──
-branch = ''
-repo   = ''
-unless cwd.empty?
-  branch   = `git -C #{cwd.shellescape} --no-optional-locks symbolic-ref --short HEAD 2>/dev/null`.chomp
-  toplevel = `git -C #{cwd.shellescape} --no-optional-locks rev-parse --show-toplevel 2>/dev/null`.chomp
-  repo     = File.basename(toplevel) unless toplevel.empty?
-end
+# ── Git info (from cwd, so worktrees show their own branch) ──
+branch = cwd.empty? ? '' : `git -C #{cwd.shellescape} --no-optional-locks symbolic-ref --short HEAD 2>/dev/null`.chomp
+# Linked worktrees have their own git-dir but share the main repo's common-dir
+git_dirs = cwd.empty? ? [] : `git -C #{cwd.shellescape} rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null`.split("\n")
+worktree = git_dirs.size == 2 && git_dirs.uniq.size == 2
 
 # ── Context bar ──
 BAR_WIDTH = 10
@@ -87,13 +86,20 @@ def context_bar(used)
   "#{build_bar(used_int)} #{pct_ansi(used_int)}#{used_int}%#{RESET}"
 end
 
-ctx_part = context_bar(used)
+battery  = used.to_f.round >= 90 ? '🪫' : '🔋' # same threshold as the red percentage
+ctx_part = "#{battery} #{context_bar(used)}"
 
 # ── Assemble output ──
-branch_part = branch.empty? ? '' : "#{BOLD}#{GREEN} #{branch}#{RESET}"
-repo_part   = repo.empty?   ? '' : "#{YELLOW}/#{BOLD}#{repo}#{branch_part}#{RESET}"
+short_cwd = if worktree && cwd.start_with?("#{project_dir}/")
+              cwd.delete_prefix("#{project_dir}/")
+            else
+              cwd.sub(/\A#{Regexp.escape(Dir.home)}/, '~')
+            end
 
-out = "#{repo_part}#{repo_part.empty? ? '' : ' '}#{ctx_part}"
+line1 = "#{YELLOW}#{BOLD}📦 #{project}#{RESET} #{DIM}📂#{RESET} #{short_cwd}"
+line1 += " #{BOLD}#{GREEN}🌿 #{branch}#{RESET}" unless branch.empty?
+
+out = "#{line1}\n#{ctx_part}"
 out += " #{CYAN}⏱️ #{used_5h}%#{RESET}"
 out += " #{CYAN}📆 #{used_7d}%#{RESET}"
 out += " #{BLUE}🤖 #{model}#{RESET}"
