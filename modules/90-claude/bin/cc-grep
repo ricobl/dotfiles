@@ -1,9 +1,11 @@
 #!/usr/bin/env ruby
 #
-# Search Claude Code transcripts and print clickable iTerm2 links that resume
-# each matching session.
+# Search the current project's Claude Code transcripts, or every project's with
+# --all, and print clickable iTerm2 links that resume each matching session.
+# The project is the git repo root (or the current directory outside a repo)
+# plus its Claude worktrees.
 #
-# Usage: cc-grep <pattern>
+# Usage: cc-grep [--all] <pattern>
 
 require "erb"
 require "io/console"
@@ -14,7 +16,8 @@ PROJECTS_DIR = File.expand_path("~/.claude/projects/")
 # Project dirs are the cwd with every non-alphanumeric char turned into "-"
 HOME_PREFIX = "#{Dir.home.gsub(/[^a-zA-Z0-9]/, '-')}-"
 
-abort "Search pattern is required" unless ARGV.size == 1
+all = ARGV.delete("--all")
+abort "Usage: cc-grep [--all] <pattern>" unless ARGV.size == 1
 
 # OSC 8 hyperlink; iTerm2 runs the command when clicked
 def runnable_link(label, cmd)
@@ -89,7 +92,14 @@ def resume_command(cwd, session)
   "cd #{Shellwords.escape(cwd)} && claude --resume #{session}"
 end
 
-files = IO.popen(["grep", "-rliE", "--", ARGV[0], "#{PROJECTS_DIR}/"], &:readlines).map(&:chomp)
+# Repo root so running from a subdirectory still finds the project's sessions
+root = IO.popen(%w[git rev-parse --show-toplevel], err: File::NULL, &:read).chomp
+root = Dir.pwd if root.empty?
+project_dir = "#{PROJECTS_DIR}/#{root.gsub(/[^a-zA-Z0-9]/, '-')}"
+dirs = all ? ["#{PROJECTS_DIR}/"] : Dir.glob("#{project_dir}{,--claude-worktrees-*}")
+abort "No sessions for #{root}; use --all to search every project" if dirs.empty?
+
+files = IO.popen(["grep", "-rliE", "--", ARGV[0], *dirs], &:readlines).map(&:chomp)
 
 # Project dirs also hold non-session files (memory/, .session-aliases) that can't be resumed
 sessions = files.map { |f| session_for_file(f) }.uniq.select { |_, s| s.match?(/\A\h{8}-\h{4}-/) }
