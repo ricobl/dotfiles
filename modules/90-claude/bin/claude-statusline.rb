@@ -35,7 +35,6 @@ effort  = data.dig('effort', 'level')       || 'Unknown'
 used    = data.dig('context_window', 'used_percentage')
 cwd     = data.dig('workspace', 'current_dir') || data['cwd'] || ''
 project_dir = data.dig('workspace', 'project_dir') || cwd
-project     = File.basename(project_dir)
 used_5h = (data.dig('rate_limits', 'five_hour', 'used_percentage') || 0).round
 used_7d = (data.dig('rate_limits', 'seven_day', 'used_percentage') || 0).round
 
@@ -44,6 +43,9 @@ branch = cwd.empty? ? '' : `git -C #{cwd.shellescape} --no-optional-locks symbol
 # Linked worktrees have their own git-dir but share the main repo's common-dir
 git_dirs = cwd.empty? ? [] : `git -C #{cwd.shellescape} rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null`.split("\n")
 worktree = git_dirs.size == 2 && git_dirs.uniq.size == 2
+# In a linked worktree the common-dir is <main checkout>/.git, so its parent is the main project
+project_dir = File.dirname(git_dirs[1]) if worktree
+project     = File.basename(project_dir)
 
 # ── Context bar ──
 BAR_WIDTH = 10
